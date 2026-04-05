@@ -1,0 +1,447 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "windows"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  username      String?   @unique
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  accounts      Account[]
+  sessions      Session[]
+
+  // Custom fields
+  role          String @default("STUDENT") // STUDENT | CONTENT_ADMIN | SUPER_ADMIN
+  subscriptionTier String @default("FREE") // FREE | PRO | TEAM
+  xp            Int    @default(0)
+  streak        Int    @default(0) // Legacy
+  currentStreak Int    @default(0)
+  longestStreak Int    @default(0)
+  badges        Int    @default(0)
+
+  progress     LessonProgress[]
+  enrollments  Enrollment[]
+  achievements UserAchievement[]
+  auditLogs    AuditLog[]        @relation("ActorLogs")
+  topics       Topic[]
+  posts        Post[]
+  articles     Article[]
+
+  lastStudyDate DateTime?
+
+  // Security
+  failedLoginAttempts Int       @default(0)
+  lockoutUntil        DateTime?
+  mfaEnabled          Boolean   @default(false)
+  mfaSecret           String? // Encrypted TOTP secret
+  isSuspended         Boolean   @default(false) // Admin toggle to suspend users
+
+  // GDPR Compliance Fields (GDPR Art. 7 — Condition for Consent)
+  consentGiven     Boolean   @default(false) // Did user accept Terms + Privacy Policy?
+  consentTimestamp DateTime? // Exact moment of consent (must be logged)
+  consentVersion   String? // Policy version at time of consent e.g. "v1.0-2026"
+  marketingOptIn   Boolean   @default(false) // Separate email marketing consent (Art. 7(2))
+
+  // Data Retention (GDPR Art. 5 — Storage Limitation)
+  anonymizedAt DateTime? // When PII was anonymized after deletion
+
+  monthlyLeaderboard MonthlyLeaderboard[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([role])
+  @@index([email])
+}
+
+// ─── Gamification: Time-Bucketed XP Ledger ─────────────────────────────────
+// Instead of a brittle cron that resets a column every month, we create
+// a record per-user per-month. "YYYY-MM" bucket e.g. "2026-03"
+// This preserves full historical data for past leaderboards.
+model MonthlyLeaderboard {
+  id        String @id @default(cuid())
+  userId    String
+  monthYear String // e.g. "2026-03"
+  xp        Int    @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, monthYear])
+  @@index([monthYear])
+  @@index([userId])
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// Educational Content Models
+
+model LearningPath {
+  id             String  @id @default(cuid())
+  title          String
+  description    String?
+  description_az String?
+  slug           String  @unique
+  image          String?
+  published      Boolean @default(false)
+  level          String  @default("Beginner") // Beginner, Intermediate, Advanced
+
+  modules     Module[]
+  enrollments Enrollment[]
+  quizzes     Quiz[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([published])
+}
+
+model Module {
+  id             String       @id @default(cuid())
+  title          String
+  description    String?
+  order          Int
+  learningPathId String
+  learningPath   LearningPath @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+
+  lessons Lesson[]
+  quiz    Quiz?
+  checkpointPrerequisites CheckpointPrerequisite[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([learningPathId])
+}
+
+model Lesson {
+  id       String  @id @default(cuid())
+  title    String
+  content    String? // Markdown or HTML content
+  videoUrl   String?
+  labFileUrl String? // Downloadable topology file for LABs
+  type       String  @default("TEXT") // TEXT, VIDEO, LAB, QUIZ
+  order      Int
+  xp       Int     @default(10)
+
+  moduleId String
+  module   Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  lessonProgress LessonProgress[]
+  questions      Question[]
+  quiz           Quiz?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([moduleId])
+  @@index([type])
+}
+
+enum QuizType {
+  LESSON
+  MODULE
+  CHECKPOINT
+}
+
+model Quiz {
+  id             String   @id @default(cuid())
+  title          String
+  description    String?
+  type           QuizType @default(MODULE)
+  passingScore   Int      @default(70)
+  orderIndex     Float    @default(0)
+
+  // Polymorphic Relations
+  lessonId       String?  @unique
+  lesson         Lesson?  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  moduleId       String?  @unique
+  module         Module?  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  learningPathId String?
+  learningPath   LearningPath? @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+
+  questions      Question[]
+  prerequisites  CheckpointPrerequisite[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([lessonId])
+  @@index([moduleId])
+  @@index([learningPathId])
+}
+
+model CheckpointPrerequisite {
+  id       String @id @default(cuid())
+  quizId   String
+  quiz     Quiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  moduleId String
+  module   Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, moduleId])
+}
+
+model Question {
+  id     String @id @default(cuid())
+  
+  // Legacy Quiz Relation (Soft-deprecated)
+  quizId String?
+  quiz   Quiz?   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  options       String? // JSON stringified array of options
+  correctAnswer String?
+
+  // New Polymorphic Lesson Relation
+  lessonId String?
+  lesson   Lesson? @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  text          String
+  explanation   String? // For displaying why an answer is right/wrong
+  points        Int     @default(10)
+
+  answers Answer[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([quizId])
+  @@index([lessonId])
+}
+
+model Answer {
+  id         String   @id @default(cuid())
+  text       String
+  isCorrect  Boolean  @default(false)
+  
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([questionId])
+}
+
+// Forum Models
+
+model Topic {
+  id       String @id @default(cuid())
+  title    String
+  content  String
+  category String
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  posts Post[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId])
+  @@index([category])
+}
+
+model Post {
+  id      String @id @default(cuid())
+  content String
+
+  topicId String
+  topic   Topic  @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([topicId])
+  @@index([authorId])
+}
+
+model Article {
+  id        String  @id @default(cuid())
+  title     String
+  slug      String  @unique
+  content   String // Markdown content
+  image     String?
+  published Boolean @default(false)
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId])
+}
+
+// User Progress & Activity
+
+model Enrollment {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  learningPathId String
+  learningPath   LearningPath @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+
+  progress  Int     @default(0) // Percentage 0-100
+  completed Boolean @default(false)
+
+  lastAccessedAt DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, learningPathId])
+  @@index([userId])
+  @@index([learningPathId])
+}
+
+model LessonProgress {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  lessonId String
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  isCompleted Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+  @@index([lessonId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FORENSIC AUDIT LOG
+// Replaces ActivityLog. Non-repudiable, append-only log.
+// NEVER allow UPDATE or DELETE on this model from application code.
+// Fields satisfy: SOC 2 CC7, NIST 800-53 AU-3, GDPR Art. 5 accountability.
+// ─────────────────────────────────────────────────────────────────────────────
+model AuditLog {
+  id String @id @default(cuid())
+
+  // WHO
+  actorId    String // User performing the action
+  actorRole  String // Snapshot of role AT TIME of action
+  actorIp    String? // IPv4/IPv6 address (requires consent or legitimate interest justification)
+  actorAgent String? // User-Agent string for forensics
+
+  // WHAT
+  action      String // CREATE | UPDATE | DELETE | LOGIN | LOGOUT | EXPORT | BLOCKED
+  targetModel String? // e.g. "LearningPath" | "User" | "Article"
+  targetId    String? // The affected record's ID
+
+  // BEFORE / AFTER state (essential for UPDATE events)
+  previousValue String? // JSON snapshot of record before mutation
+  newValue      String? // JSON snapshot of record after mutation
+
+  // RESULT
+  outcome       String // SUCCESS | FAILURE | BLOCKED
+  failureReason String? // Why blocked/failed (e.g. "Unauthorized", "Validation failed")
+
+  // WHEN
+  createdAt DateTime @default(now())
+
+  // IMMUTABILITY: onDelete: NoAction — deleting the User MUST NOT delete audit evidence
+  // Application code must NEVER call prisma.auditLog.delete() or prisma.auditLog.update()
+  user User @relation("ActorLogs", fields: [actorId], references: [id], onDelete: NoAction)
+
+  @@index([actorId])
+  @@index([targetModel, targetId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model Achievement {
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  name        String
+  description String
+  imageUrl    String?
+  rarity      String  @default("COMMON") // COMMON, RARE, EPIC, LEGENDARY
+  xpReward    Int     @default(0)
+
+  userAchievements UserAchievement[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model UserAchievement {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievementId String
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  earnedAt      DateTime    @default(now())
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+  @@index([achievementId])
+}
+
+model EveLab {
+  id              String   @id @default(cuid())
+  title           String
+  description     String?
+  unlFilePath     String?
+  goldenFolder    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}

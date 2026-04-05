@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CCNA Lab Simulator</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@4.19.0/css/xterm.css" />
+    <script src="https://cdn.jsdelivr.net/npm/xterm@4.19.0/lib/xterm.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.5.0/lib/xterm-addon-fit.js"></script>
+    <style>
+        body { margin: 0; padding: 0; display: flex; height: 100vh; width: 100vw; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; overflow: hidden; }
+        .left-panel { width: 35%; min-width: 330px; flex-shrink: 0; padding: 20px; background: white; border-right: 2px solid #ddd; overflow-y: auto; height: 100vh; display: flex; flex-direction: column; }
+        .left-tabs { display: flex; gap: 5px; border-bottom: 2px solid #0056b3; padding-bottom: 0px; margin-bottom: 20px; }
+        .ltab-btn { background: #f0f2f5; color: #555; border: 1px solid #ccc; border-bottom: none; padding: 10px 15px; font-weight: bold; border-radius: 8px 8px 0 0; cursor: pointer; transition: 0.2s; flex-grow: 1; }
+        .ltab-btn.active { background: #0056b3; color: white; border-color: #0056b3; }
+        .left-content { display: none; flex-grow: 1; overflow-y: auto; padding-right: 5px; }
+        .left-content.active { display: block; }
+        .guidelines { padding-left: 20px; }
+        .guidelines li { margin-bottom: 12px; line-height: 1.6; }
+        .topo-img { max-width: 100%; height: auto; border: 2px solid #ccc; border-radius: 5px; cursor: pointer; }
+        .bottom-area { margin-top: auto; padding-top: 20px;}
+        
+        .btn-group { display: flex; flex-direction: column; gap: 10px;}
+        
+        .start-btn { padding: 15px; background: #28a745; color: white; border: none; font-size: 18px; border-radius: 5px; cursor: pointer; transition: 0.3s; font-weight: bold; }
+        .start-btn:disabled { background: #6c757d !important; cursor: not-allowed !important; opacity: 0.8; }
+        
+        .stop-btn { padding: 15px; background: #007bff; color: white; border: none; font-size: 16px; border-radius: 5px; cursor: pointer; transition: 0.3s; font-weight: bold; visibility: hidden; }
+        .stop-btn:disabled { background: #6c757d !important; cursor: not-allowed !important; opacity: 0.8; }
+        
+        #timer-box { margin-top: 15px; text-align: center; font-size: 18px; font-weight: bold; color: #333; display: none; background: #e2e3e5; padding: 10px; border-radius: 5px; border: 1px solid #d6d8db; }
+        #status-msg { margin-top: 15px; font-weight: bold; text-align: center; }
+        .right-panel { flex-grow: 1; position: relative; background-color: #1e1e1e; display: flex; flex-direction: column; }
+        .tabs { background: #2d2d2d; padding: 10px 10px 0 10px; border-bottom: 1px solid #444; height: 45px; display: flex; gap: 5px; overflow-x: auto; white-space: nowrap; }
+        .tab-btn { flex-shrink: 0; background: #3d3d3d; color: #ccc; border: none; padding: 5px 20px; font-weight: bold; border-radius: 5px 5px 0 0; cursor: pointer; }
+        .tab-btn.active { background: #1e1e1e; color: white; border-top: 3px solid #0056b3; }
+        .terminal-wrapper { position: relative; flex-grow: 1; overflow: hidden; }
+        .image-modal { display: none; position: fixed; z-index: 999; top: 0; left: 0; width: 100vw; height: 100vh; background-color: rgba(0,0,0,0.8); justify-content: center; align-items: center; }
+        .image-modal img { max-width: 90%; max-height: 90%; border: 5px solid white; border-radius: 8px;}
+        .close-modal { position: absolute; top: 20px; right: 30px; font-size: 40px; color: white; cursor: pointer; }
+        .timeout-modal { display: none; position: fixed; z-index: 1000; top: 0; left: 0; width: 100vw; height: 100vh; background-color: rgba(0,0,0,0.9); justify-content: center; align-items: center; flex-direction: column; }
+        .timeout-box { background: white; padding: 30px; border-radius: 10px;text-align: center; width: 500px; max-width: 90%; }
+        
+        .result-box { display: none; position: fixed; z-index: 2000; top: 0; left: 0; width: 100vw; height: 100vh; background-color: rgba(0,0,0,0.85); justify-content: center; align-items: center; }
+        .result-content { background: #fff; padding: 25px; border-radius: 10px; width: 650px; text-align: left; max-height: 80vh; overflow-y: auto; overflow-x: hidden; }
+        .result-content code { background: #eee; padding: 2px 4px; border-radius: 3px; font-family: monospace; font-size: 14px; word-wrap: break-word; white-space: pre-wrap; display: inline-block; max-width: 100%; box-sizing: border-box;}
+    </style>
+</head>
+<body>
+
+    <div id="timeoutModal" class="timeout-modal">
+        <div class="timeout-box">
+            <h2 style="color: #dc3545; margin-top: 0;">⚠️ Warning! Lab Timeout Approaching!</h2>
+            <p>Your configuration session is about to expire! <br><br>The lab will be auto-terminated in <b id="popup-countdown" style="font-size: 20px; color: red;">20</b> seconds!</p>
+            <div style="margin-top: 25px; display: flex; gap: 10px; justify-content: center;">
+                <button onclick="extendSession()" style="padding: 10px; background: #28a745; color: white; border: none; border-radius: 5px; cursor: pointer; width: 100%; font-weight: bold; font-size: 16px;">Extend Session</button>
+                <button onclick="gradeAndStopExam()" style="padding: 10px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; width: 100%; font-weight: bold; font-size: 16px;">Finish & Grade Lab</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="resultModal" class="result-box">
+        <div class="result-content">
+            <h2 style="color: #28a745; margin-top: 0; text-align: center; border-bottom: 2px solid #eee; padding-bottom: 15px;">📋 GRADING RESULTS</h2>
+            <h3 id="final-score" style="text-align: center; color: #333; font-size: 28px;"></h3>
+            
+            <div id="result-details" style="background: #f8f9fa; padding: 15px; border-radius: 5px; font-size: 15px; border: 1px solid #ddd; margin-bottom: 20px;">
+            </div>
+            
+            <button onclick="location.reload()" style="padding: 15px 20px; background: #dc3545; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 16px;">Return to Home</button>
+        </div>
+    </div>
+
+    <div id="imageModal" class="image-modal" onclick="closeImageModal()">
+        <span class="close-modal">&times;</span><img id="modalImg" src="">
+    </div>
+
+    <div class="left-panel">
+        <div class="left-tabs">
+            <button class="ltab-btn active" onclick="switchLeftTab('tasks', this)">Info & Tasks 📜</button>
+            <button class="ltab-btn" onclick="switchLeftTab('topology', this)">Topology 🗺️</button>
+        </div>
+        <div id="content-tasks" class="left-content active">
+            <ul class="guidelines">
+                <li>Use the Tabs on the right to navigate and configure devices.</li>
+                <li>Ensure you save your configurations in NVRAM (e.g., <code>copy run start</code>).</li>
+            </ul>
+        </div>
+        <div id="content-topology" class="left-content" style="text-align: center;">
+            <p style="color: #666; font-size: 14px; margin-top:0;">(Click to zoom up the topology)</p>
+            <img src="/static/topology.png" class="topo-img" onclick="openImageModal(this.src)">
+        </div>
+        
+        <div class="bottom-area">
+            <div class="btn-group">
+                <button id="startBtn" class="start-btn" onclick="startExam()">Start Lab</button>
+                <button id="stopBtn" class="stop-btn" onclick="gradeAndStopExam()">Finish & Grade Lab</button>
+            </div>
+            <div id="timer-box">⏳ Time Remaining: <span id="time-left" style="color: #d9534f;">--:--</span></div>
+            <div id="status-msg"></div>
+        </div>
+    </div>
+    
+    <div class="right-panel">
+        <div class="tabs" id="tabs-container"></div>
+        <div class="terminal-wrapper" id="terminal-wrapper"></div>
+    </div>
+
+    <script>
+        let terminals = {}, websockets = {}, fitAddons = {}, activeNodes = {}, currentSessionId = null, timerInterval, popupInterval;
+        let nodeReadyStates = {}; 
+
+        const tabsContainerEl = document.getElementById('tabs-container');
+        tabsContainerEl.addEventListener('wheel', (evt) => { evt.preventDefault(); tabsContainerEl.scrollLeft += evt.deltaY; });
+        function switchLeftTab(tabName, btnElement) { document.querySelectorAll('.ltab-btn').forEach(b => b.classList.remove('active')); btnElement.classList.add('active'); document.getElementById('content-tasks').classList.remove('active'); document.getElementById('content-topology').classList.remove('active'); document.getElementById('content-' + tabName).classList.add('active'); }
+        function openImageModal(imgSrc) { document.getElementById('modalImg').src = imgSrc; document.getElementById('imageModal').style.display = 'flex'; }
+        function closeImageModal() { document.getElementById('imageModal').style.display = 'none'; }
+
+        function startTimer(durationSec, warningSec, mainLeft) {
+            clearInterval(timerInterval); clearInterval(popupInterval);
+            document.getElementById('timer-box').style.display = 'block'; document.getElementById('timeoutModal').style.display = 'none';
+            let endTime = Math.floor(Date.now() / 1000) + mainLeft;
+            timerInterval = setInterval(() => {
+                let diff = endTime - Math.floor(Date.now() / 1000);
+                if (diff <= 0) { clearInterval(timerInterval); document.getElementById('time-left').innerText = "00:00"; showTimeoutPopup(warningSec); } 
+                else { document.getElementById('time-left').innerText = `${Math.floor(diff / 60).toString().padStart(2, '0')}:${(diff % 60).toString().padStart(2, '0')}`; }
+            }, 1000);
+        }
+
+        function showTimeoutPopup(warningSec) {
+            let modal = document.getElementById('timeoutModal'); let count = document.getElementById('popup-countdown');
+            modal.style.display = 'flex'; let tLeft = warningSec; count.innerText = tLeft;
+            popupInterval = setInterval(() => {
+                tLeft--; count.innerText = tLeft;
+                if(tLeft <= 0) { clearInterval(popupInterval); modal.style.display = 'none'; gradeAndStopExam(); }
+            }, 1000);
+        }
+
+        function extendSession() {
+            fetch('/api/extend_lab', {method: 'POST'}).then(res => res.json()).then(data => {
+                if(data.success) { clearInterval(popupInterval); document.getElementById('timeoutModal').style.display = 'none'; startTimer(data.duration, data.warning, ((data.expires_at - data.current_time) - data.warning)); }
+                else { location.reload(); }
+            }).catch(() => { location.reload(); });  
+        }
+
+        window.onload = function() {
+            fetch('/api/check_session').then(res => res.json()).then(data => {
+                if(data.has_session) {
+                    currentSessionId = data.session_id; activeNodes = data.nodes;
+                    document.getElementById('startBtn').disabled = true; document.getElementById('startBtn').innerText = "Lab is running";
+                    document.getElementById('stopBtn').style.visibility = "visible";
+                    buildTerminalEnvironment(Object.keys(activeNodes));
+                    let tLeft = data.expires_at - data.current_time;
+                    if (tLeft > data.warning) { startTimer(data.duration, data.warning, tLeft - data.warning); } 
+                    else if (tLeft > 0) { document.getElementById('timer-box').style.display = 'block'; document.getElementById('time-left').innerText = "00:00"; showTimeoutPopup(tLeft); } 
+                    else { location.reload(); }
+                }
+            });
+            window.addEventListener('resize', () => { setTimeout(() => { Object.values(fitAddons).forEach(a => { try { a.fit(); } catch(e) {} }); }, 100); });
+        };
+
+        function buildTerminalEnvironment(nodeNames) {
+            let tCont = document.getElementById('tabs-container'); let tWrap = document.getElementById('terminal-wrapper');
+            tCont.innerHTML = ''; tWrap.innerHTML = ''; if (nodeNames.length === 0) return;
+            nodeNames.forEach((nName, i) => {
+                let btn = document.createElement('button'); btn.className = 'tab-btn'; btn.innerText = `Terminal (${nName})`;
+                btn.onclick = () => switchTab(nName, btn); tCont.appendChild(btn);
+                let div = document.createElement('div'); div.id = `term-${nName}`; div.style.position = 'absolute'; div.style.top = '10px'; div.style.bottom = '10px'; div.style.left = '20px'; div.style.right = '10px'; div.style.display = 'none'; tWrap.appendChild(div);
+                
+                terminals[nName] = new Terminal({ cursorBlink: true, theme: { background: '#1e1e1e', foreground: '#f0f0f0' }, fontSize: 16, fontFamily: 'monospace' });
+                fitAddons[nName] = new FitAddon.FitAddon(); 
+                terminals[nName].loadAddon(fitAddons[nName]); 
+                terminals[nName].open(div);
+                
+                nodeReadyStates[nName] = false;
+                terminals[nName].write(`\r\n  >> [${nName}] Connecting & Booting, Please Wait...\r\n`);
+                
+                let wsStr = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/' + currentSessionId + '/' + nName;
+                websockets[nName] = new WebSocket(wsStr);
+                
+                let bootBuffer = ""; 
+                let wakeUpInterval;
+
+                websockets[nName].onopen = () => { 
+                    terminals[nName].onData(d => { if (websockets[nName].readyState === WebSocket.OPEN) websockets[nName].send(d); }); 
+                    
+                    wakeUpInterval = setInterval(() => {
+                        if (!nodeReadyStates[nName] && websockets[nName].readyState === WebSocket.OPEN) {
+                            websockets[nName].send('\r\n');
+                        } else {
+                            clearInterval(wakeUpInterval);
+                        }
+                    }, 4000);
+                };
+                
+                websockets[nName].onmessage = (e) => { 
+                    if (!nodeReadyStates[nName]) {
+                        bootBuffer += e.data;
+                        if (bootBuffer.length > 2000) bootBuffer = bootBuffer.substring(bootBuffer.length - 2000);
+                        
+                        if (bootBuffer.includes('initial configuration dialog')) {
+                            websockets[nName].send('no\r\n\r\n'); 
+                            bootBuffer = ""; 
+                            return; 
+                        }
+                        
+                        if (bootBuffer.includes('RETURN to get started')) {
+                            websockets[nName].send('\r\n');
+                            bootBuffer = "";
+                            return;
+                        }
+                        
+                        if (e.data.includes('>') || e.data.includes('#')) {
+                            clearInterval(wakeUpInterval); 
+                            terminals[nName].clear();
+                            terminals[nName].write(`\r\n >> READY << \r\n`); 
+                            nodeReadyStates[nName] = true;
+                            websockets[nName].send('\r\n'); 
+                        }
+                    } else {
+                        terminals[nName].write(e.data); 
+                    }
+                };
+                
+                if (i === 0) switchTab(nName, btn);
+            });
+        }
+
+        function switchTab(nName, btnElement) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active')); if(btnElement) btnElement.classList.add('active');
+            Object.keys(terminals).forEach(name => { let d = document.getElementById(`term-${name}`); if(d) d.style.display = 'none'; });
+            let actD = document.getElementById(`term-${nName}`); if(actD) actD.style.display = 'block';
+            setTimeout(() => { try { fitAddons[nName].fit(); terminals[nName].focus(); } catch(e) {} }, 50);
+        }
+
+        function startExam() {
+            let status = document.getElementById('status-msg'); let sBtn = document.getElementById('startBtn');
+            sBtn.disabled = true; sBtn.innerText = "Loading..."; status.innerHTML = "Initializing nodes... ⏳";
+            fetch('/api/start_lab', { method: 'POST' }).then(res => res.json()).then(data => {
+                if(data.success) {
+                    currentSessionId = data.session_id; activeNodes = data.nodes;
+                    status.style.color = "green"; status.innerHTML = "✔ Ready!";
+                    document.getElementById('stopBtn').style.visibility = "visible"; sBtn.innerText = "Lab is running";
+                    buildTerminalEnvironment(Object.keys(activeNodes));
+                    startTimer(data.duration, data.warning, ((data.expires_at - data.current_time) - data.warning));
+                } else { status.style.color = "red"; status.innerHTML = 'Error: ' + data.error; sBtn.disabled = false; sBtn.innerText = "Start Lab"; }
+            });
+        }
+
+        function translateMissingLine(line) {
+            let L = line.trim();
+            if(L.includes("service password-encryption")) return "Security: Global <b>service password-encryption</b> is missing from the configuration.";
+            if(L.includes("enable secret") || L.includes("enable password")) return "Security: <b>Enable (secret) password</b> is improperly missing or not configured.";
+            if(L.includes("password")) return "Security: <b>Console/VTY password</b> is not configured.";
+            
+            if(L.includes("ip domain-name")) return "SSH/Security: The device <b>Domain Name (ip domain-name)</b> has not been created.";
+            if(L.includes("crypto key generate")) return "SSH/Security: <b>RSA Crypto Keys</b> have not been generated.";
+            if(L.includes("transport input ssh")) return "Security: <b>SSH connection permission (transport input ssh)</b> is not allowed on the VTY lines.";
+            if(L.includes("switchport port-security")) return "Port Security: Ensure that <b>Port Security</b> forms and statuses are fully configured and activated.";
+
+            if(L.includes("banner motd")) return "Interface: A <b>Banner Message</b> has not been configured for incoming users.";
+            if(L.startsWith("hostname")) return `System: The default device <b>Hostname</b> has not been changed.`;
+            if(L.startsWith("description")) return `System: The <b>Description</b> text for the device interface is unspecified.`;
+
+            let vlanMatch = L.match(/^(\d{1,4})\s+([a-zA-Z0-9_-]+)\s+active/i);
+            if(vlanMatch) return `<b>VLAN ${vlanMatch[1]}</b> is not created.`;
+            if(L.startsWith("switchport mode trunk")) return "Switching: The <b>Trunking mode (switchport mode trunk)</b> is inactive on the required interface.";
+            if(L.startsWith("switchport mode access")) return "Switching: The interface has not been assigned to <b>Access Mode</b>.";
+            if(L.startsWith("switchport access vlan")) { return `Switching: The interface has not been correctly allocated to <b>VLAN ${L.replace("switchport access vlan", "").trim()}</b>.`; }
+            if(L.includes("channel-group")) return "Switching: The port <b>EtherChannel (channel-group)</b> bundling structure is missing.";
+            if(L.includes("spanning-tree")) return "Switching: <b>Spanning-Tree (STP)</b> settings are improperly configured.";
+
+            if(L.startsWith("ip address")) { return `Networking: The <b>IPv4 Address (${L.replace("ip address", "").trim()})</b> has not been assigned to the interface.`; }
+            if(L.startsWith("interface")) return `Networking Interface: The specific <b>${L.replace("interface", "Interface").trim()}</b> module or sub-interface has not been configured/created.`;
+
+            if(L.startsWith("router ospf")) return `Routing: The <b>OSPF Protocol (Router OSPF)</b> implementation is totally missing.`;
+            if(L.startsWith("network") && L.includes("area")) { return `Routing: The OSPF <b>${L.replace("network", "").trim()}</b> network requirement is unfulfilled.`; }
+            if(L.startsWith("router eigrp")) return `Routing: The <b>EIGRP Protocol</b> hasn't been enabled.`;
+            if(L.startsWith("ip route 0.0.0.0 0.0.0.0")) return `Routing: The <b>Gateway of Last Resort (Default Route)</b> is incorrectly absent.`;
+            if(L.startsWith("ip route")) { return `Routing: The <b>Static IPv4 Routing path (${L.replace("ip route", "").trim()})</b> configuration formulation is incorrect.`; }
+
+            if(L.startsWith("ip dhcp excluded-address")) return `Services: The specific IP configuration for <b>DHCP Excluded-Addresses</b> is forgotten or mismatches.`;
+            if(L.startsWith("ip dhcp pool")) { return `Services: The required <b>DHCP Pool named '${L.replace("ip dhcp pool", "").trim()}'</b> has not been instantiated.`; }
+            if(L.startsWith("default-router")) return `Services: The <b>Default-Router (Gateway)</b> inside the DHCP pool block is missing.`;
+            if(L.startsWith("access-list") || L.startsWith("ip access-list")) return `Security: The <b>Access Control List (ACL)</b> instructions are incorrect or missing.`;
+            if(L.startsWith("ip nat")) return `Security: <b>Network Address Translation (NAT/PAT)</b> configurations are missing.`;
+
+            return `Configuration Defect: The exact configuration parameter <b><code style="background:#ffebee; color:#c62828;">${L}</code></b> was not implemented on the device.`;
+        }
+
+        function gradeAndStopExam() {
+            let chckBtn = document.getElementById('stopBtn');
+            chckBtn.disabled = true;
+            chckBtn.innerText = "Checking...";
+            
+            document.getElementById('startBtn').disabled = true; 
+            document.getElementById('status-msg').innerHTML = "<span style='color:orange;'>Evaluating config (Golden vs Configured)... ⏱️</span>";
+            clearInterval(timerInterval); clearInterval(popupInterval);
+            document.getElementById('timer-box').style.display = 'none'; document.getElementById('timeoutModal').style.display = 'none';
+            
+            Object.values(websockets).forEach(ws => { if(ws) { ws.onclose = null; ws.close(); } });
+            document.getElementById('tabs-container').innerHTML = ""; document.getElementById('terminal-wrapper').innerHTML = "";
+            
+            fetch('/api/grade_and_stop_lab', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    document.getElementById('status-msg').innerHTML = "Grading Completed.";
+                    
+                    if (!data.success) {
+                         alert("CRITICAL ERROR! The backend grading logic failed. Check the background terminal logs.");
+                         return;
+                    }
+
+                    if (data.total_expected === 0) {
+                        document.getElementById('final-score').innerText = "Golden Config Reference Missed (0 tasks)";
+                        document.getElementById('result-details').innerHTML = `The directory <code>labs_golden_configs/${data.expected_folder}/</code> or its golden reference files are missing. Score untallied.`;
+                    } else {
+                        document.getElementById('final-score').innerText = `🏆 Overall Assessment: ${data.overall_score} / 100 Points`;
+                        let html = "";
+                        
+                        for(let nName in data.results) {
+                            let res = data.results[nName];
+                            if(res.status) {
+                                html += `<p><b>[${nName}]</b> : <span style="color:#d32f2f; font-weight:bold;">${res.status}</span></p>`;
+                            } else {
+                                let c = "#d32f2f"; if(res.score === 100) c = "#2e7d32"; else if(res.score > 0) c = "#ef6c00";
+                                html += `<p><b>[${nName}] Device Rating:</b> <span style="color:${c}; font-weight:bold; font-size: 18px;">${res.score}%</span></p>`;
+                                
+                                if(res.missing && res.missing.length > 0) {
+                                    html += "<ul style='padding-left: 20px;'>";
+                                    res.missing.forEach(m => {
+                                        html += `<li style="color:#424242; margin-bottom: 8px; border-bottom: 1px dotted #ccc; padding-bottom: 3px;">❌ ${translateMissingLine(m)}</li>`;
+                                    });
+                                    html += "</ul>";
+                                } else {
+                                    html += "<p style='color:#2e7d32; font-weight:bold;'>✔ Device parameters are successfully matched with 100% compliance!</p>";
+                                }
+                                html += "<hr>";
+                            }
+                        }
+                        document.getElementById('result-details').innerHTML = html;
+                    }
+                    
+                    document.getElementById('resultModal').style.display = 'flex';
+                })
+                .catch(err => {
+                    console.error("Critical Grade Failure:", err);
+                    document.getElementById('result-details').innerHTML = `<p style="color:red;"><b>CODE ERROR CAUGHT:</b> ${err}</p>`;
+                    document.getElementById('resultModal').style.display = 'flex';
+                });
+        }
+    </script>
+</body>
+</html>

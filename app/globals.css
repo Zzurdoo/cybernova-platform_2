@@ -1,0 +1,105 @@
+@import "tailwindcss";
+@config "../tailwind.config.ts";
+
+@theme {
+  --color-background: #0b0f1a;
+  --color-surface: #161e2e;
+  --color-primary: #06b6d4;
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+}
+
+:root {
+  --background: #0b0f1a;
+  --foreground: #ffffff;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+/* ─── Nuclear Rich Text Overflow Fix ─────────────────────────────────────────
+   Quill / dangerouslySetInnerHTML content can contain unbreakable strings
+   (e.g. long URLs, code, base64) that overflow their container.
+   These rules are the CSS-level guarantee that no content escapes.          */
+.prose,
+article.prose,
+.rich-content {
+  overflow-wrap: break-word !important;
+  word-break: break-word !important;
+  overflow-x: hidden !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+.prose *,
+article.prose *,
+.rich-content * {
+  overflow-wrap: break-word !important;
+  word-break: break-word !important;
+  max-width: 100% !important;
+}
+
+/* Allow horizontal scroll only inside code/pre blocks */
+.prose pre,
+article.prose pre,
+.rich-content pre {
+  overflow-x: auto !important;
+  word-break: normal !important;
+  white-space: pre !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Quill Alignment & Image Positioning Fix
+   Ensures that alignment set in Admin (BlotFormatter) reflects on the site.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Fix Tailwind Prose overriding image alignment */
+.prose img {
+  margin-top: 1.5rem !important;
+  margin-bottom: 1.5rem !important;
+}
+
+/* Force respect for inline styles (alignment/float) even inside prose */
+.prose img[style*="float: right"], 
+.prose img[style*="float:right"],
+.prose img[data-align="right"] {
+  display: inline-block !important;
+  float: right !important;
+  margin-left: 1.5rem !important;
+  margin-right: 0 !important;
+}
+
+.prose img[style*="float: left"], 
+.prose img[style*="float:left"],
+.prose img[data-align="left"] {
+  display: inline-block !important;
+  float: left !important;
+  margin-right: 1.5rem !important;
+  margin-left: 0 !important;
+}
+
+.prose img[style*="margin: auto"], 
+.prose img[style*="display: block"],
+.prose img[style*="margin-left: auto"],
+.prose img[data-align="center"] {
+  display: block !important;
+  float: none !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+/* Quill standard alignment classes if used */
+.ql-align-center {
+  text-align: center !important;
+}
+.ql-align-right {
+  text-align: right !important;
+}
+.ql-align-justify {
+  text-align: justify !important;
+}
+.ql-align-left {
+  text-align: left !important;
+}
